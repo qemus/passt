@@ -759,7 +759,8 @@ static void tcp_rtt_dst_check(const struct tcp_tap_conn *conn,
 	int i, hole = -1;
 
 	if (!min_rtt_cap ||
-	    (int)tinfo->tcpi_min_rtt > LOW_RTT_THRESHOLD)
+	    (int)tinfo->tcpi_min_rtt > LOW_RTT_THRESHOLD ||
+	    tinfo->tcpi_min_rtt == ~0U /* not measured yet */)
 		return;
 
 	for (i = 0; i < LOW_RTT_TABLE_SIZE; i++) {
