@@ -482,11 +482,12 @@ void isolate_user(const struct ctx *c, uid_t uid, gid_t gid, bool use_userns,
  * Should:
  *  - Move us to our own IPC and UTS namespaces
  *  - Move us to a mount namespace with only an empty directory
+ *  - Keep a detached copy of the directory of resolv.conf, if needed
  *  - Drop unneeded capabilities (in the new user namespace)
  * Mustn't:
  *  - Remove syscalls we need to daemonise
  */
-int isolate_prefork(const struct ctx *c)
+int isolate_prefork(struct ctx *c)
 {
 	int flags = CLONE_NEWIPC | CLONE_NEWNS | CLONE_NEWUTS;
 	uint64_t ns_caps = 0;
@@ -502,6 +503,9 @@ int isolate_prefork(const struct ctx *c)
 		err_perror("Failed to detach isolating namespaces");
 		return -errno;
 	}
+
+	/* This clones a mount: do it before they all become unbindable */
+	conf_resolv_watch(c);
 
 	if (mount("", "/", "", MS_UNBINDABLE | MS_REC, NULL)) {
 		err_perror("Failed to remount /");

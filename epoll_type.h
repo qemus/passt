@@ -50,6 +50,8 @@ enum epoll_type {
 	EPOLL_TYPE_CONF_LISTEN,
 	/* Configuration socket */
 	EPOLL_TYPE_CONF,
+	/* inotify fd watching host's resolv.conf (pasta) */
+	EPOLL_TYPE_RESOLV_INOTIFY,
 
 	EPOLL_NUM_TYPES,
 };

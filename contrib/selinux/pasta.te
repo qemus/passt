@@ -164,6 +164,10 @@ allow pasta_t self:netlink_route_socket { bind create nlmsg_read nlmsg_write set
 kernel_search_network_sysctl(pasta_t)
 
 sysnet_read_config(pasta_t)
+# Watch the directory holding resolv.conf for changes: conf_resolv_watch()
+files_watch_etc_dirs(pasta_t)
+networkmanager_watch_pid_dirs(pasta_t)
+systemd_resolved_watch_pid_dirs(pasta_t)
 
 allow pasta_t tmp_t:sock_file { create unlink write };
 
