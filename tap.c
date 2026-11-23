@@ -662,13 +662,14 @@ static void tap_packet_debug(const struct iphdr *iph,
 
 /**
  * tap_filter_address() - Filter packets based on source and destination address
+ * @now:	Current timestamp
  * @af:		Address family, AF_INET or AF_INET6
  * @saddr:	Source address
  * @daddr:	Destination address
  *
  * Return: true if packet must be dropped, false otherwise
  */
-static bool tap_filter_address(sa_family_t af,
+static bool tap_filter_address(const struct timespec *now, sa_family_t af,
 			       const void *saddr, const void *daddr)
 {
 	/* The scope of sstr and dstr could be in theory reduced into the
@@ -686,9 +687,9 @@ static bool tap_filter_address(sa_family_t af,
 	    !IN6_IS_ADDR_LOOPBACK(saddr) && !IN6_IS_ADDR_LOOPBACK(daddr))
 		return false;
 
-	debug("Invalid address on tap interface: %s -> %s",
-	      inet_ntop(af, saddr, sstr, sizeof(sstr)),
-	      inet_ntop(af, daddr, dstr, sizeof(dstr)));
+	debug_ratelimit(now, "Invalid address on tap interface: %s -> %s",
+			inet_ntop(af, saddr, sstr, sizeof(sstr)),
+			inet_ntop(af, daddr, dstr, sizeof(dstr)));
 
 	return true;
 }
@@ -774,7 +775,7 @@ resume:
 
 		l4len = htons(iph->tot_len) - hlen;
 
-		if (tap_filter_address(AF_INET, &iph->saddr, &iph->daddr))
+		if (tap_filter_address(now, AF_INET, &iph->saddr, &iph->daddr))
 			continue;
 
 		if (!c->ip4.addr_fixed &&
@@ -1004,7 +1005,7 @@ resume:
 		if (!ipv6_l4hdr(&data, &proto, &l4len))
 			continue;
 
-		if (tap_filter_address(AF_INET6, saddr, daddr))
+		if (tap_filter_address(now, AF_INET6, saddr, daddr))
 			continue;
 
 		if (IN6_IS_ADDR_LINKLOCAL(saddr)) {
