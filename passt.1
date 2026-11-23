@@ -1126,6 +1126,22 @@ appear to come from loopback in the namespace as well.  The latter
 behaviour used to be the default, but is usually undesirable, since it
 can unintentionally expose namespace local services to the host.
 
+.SS Handling of IPv6 packets with IPv4-mapped addresses
+
+\fBpasst\fR and \fBpasta\fR implement some of the recommendations from the
+expired draft-itojun-v6ops-v4mapped-harmful-02 Internet-Draft:
+
+.nf
+	https://datatracker.ietf.org/doc/draft-itojun-v6ops-v4mapped-harmful/02/
+.fi
+
+by silently discarding outbound IPv6 packets with IPv4-mapped addresses used as
+source or destination.  This means that IPv4 destinations can't be reached from
+the guest or container via IPv6 using their IPv4-mapped representation.
+
+If you have any use for traffic forwarding using IPv4-mapped addresses, refer to
+\fBREPORTING BUGS\fR below.
+
 .SS Binding to low numbered ports (well-known or system ports, up to 1023)
 
 If the port forwarding configuration requires binding to ports with numbers
