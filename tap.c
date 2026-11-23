@@ -661,6 +661,39 @@ static void tap_packet_debug(const struct iphdr *iph,
 }
 
 /**
+ * tap_filter_address() - Filter packets based on source and destination address
+ * @af:		Address family, AF_INET or AF_INET6
+ * @saddr:	Source address
+ * @daddr:	Destination address
+ *
+ * Return: true if packet must be dropped, false otherwise
+ */
+static bool tap_filter_address(sa_family_t af,
+			       const void *saddr, const void *daddr)
+{
+	/* The scope of sstr and dstr could be in theory reduced into the
+	 * conditional block debug() expands to, but it's awkward and
+	 * unreadable, so ignore this warning.
+	 */
+	/* cppcheck-suppress [variableScope,unmatchedSuppression] */
+	char sstr[INANY_ADDRSTRLEN], dstr[INANY_ADDRSTRLEN];
+
+	if (af == AF_INET &&
+	    !IN4_IS_ADDR_LOOPBACK(saddr) && !IN4_IS_ADDR_LOOPBACK(daddr))
+		return false;
+
+	if (af == AF_INET6 &&
+	    !IN6_IS_ADDR_LOOPBACK(saddr) && !IN6_IS_ADDR_LOOPBACK(daddr))
+		return false;
+
+	debug("Invalid address on tap interface: %s -> %s",
+	      inet_ntop(af, saddr, sstr, sizeof(sstr)),
+	      inet_ntop(af, daddr, dstr, sizeof(dstr)));
+
+	return true;
+}
+
+/**
  * tap4_is_fragment() - Determine if a packet is an IP fragment
  * @iph:	IPv4 header (length already validated)
  * @now:	Current timestamp
@@ -741,20 +774,8 @@ resume:
 
 		l4len = htons(iph->tot_len) - hlen;
 
-		if (IN4_IS_ADDR_LOOPBACK(&iph->saddr) ||
-		    IN4_IS_ADDR_LOOPBACK(&iph->daddr)) {
-			/* The scope of sstr and dstr could be in theory reduced
-			 * into the conditional block debug() expands to, but
-			 * it's awkward and unreadable, so ignore this warning.
-			 */
-			/* cppcheck-suppress [variableScope,unmatchedSuppression] */
-			char sstr[INET_ADDRSTRLEN], dstr[INET_ADDRSTRLEN];
-
-			debug("Loopback address on tap interface: %s -> %s",
-			      inet_ntop(AF_INET, &iph->saddr, sstr, sizeof(sstr)),
-			      inet_ntop(AF_INET, &iph->daddr, dstr, sizeof(dstr)));
+		if (tap_filter_address(AF_INET, &iph->saddr, &iph->daddr))
 			continue;
-		}
 
 		if (!c->ip4.addr_fixed &&
 		    iph->saddr && c->ip4.addr_seen.s_addr != iph->saddr)
@@ -983,19 +1004,8 @@ resume:
 		if (!ipv6_l4hdr(&data, &proto, &l4len))
 			continue;
 
-		if (IN6_IS_ADDR_LOOPBACK(saddr) || IN6_IS_ADDR_LOOPBACK(daddr)) {
-			/* The scope of sstr and dstr could be in theory reduced
-			 * into the conditional block debug() expands to, but
-			 * it's awkward and unreadable, so ignore this warning.
-			 */
-			/* cppcheck-suppress [variableScope,unmatchedSuppression] */
-			char sstr[INET6_ADDRSTRLEN], dstr[INET6_ADDRSTRLEN];
-
-			debug("Loopback address on tap interface: %s -> %s",
-			      inet_ntop(AF_INET6, saddr, sstr, sizeof(sstr)),
-			      inet_ntop(AF_INET6, daddr, dstr, sizeof(dstr)));
+		if (tap_filter_address(AF_INET6, saddr, daddr))
 			continue;
-		}
 
 		if (IN6_IS_ADDR_LINKLOCAL(saddr)) {
 			c->ip6.addr_ll_seen = *saddr;
