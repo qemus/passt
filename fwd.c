@@ -652,7 +652,11 @@ static void procfs_scan_listen(int fd, unsigned int lstate, uint8_t *map)
 	}
 
 	lineread_init(&lr, fd);
-	lineread_get(&lr, &line); /* throw away header */
+	if (lineread_get(&lr, &line) <= 0) { /* throw away header */
+		warn("Failed to read /proc/net file");
+		return;
+	}
+
 	while (lineread_get(&lr, &line) > 0) {
 		/* != 2 if conversion fails */
 		/* NOLINTNEXTLINE(bugprone-unchecked-string-to-number-conversion,cert-err34-c) */
