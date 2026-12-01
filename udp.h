@@ -15,10 +15,10 @@ void udp_listen_sock_handler(const struct ctx *c, union epoll_ref ref,
 			     uint32_t events, const struct timespec *now);
 void udp_sock_handler(const struct ctx *c, union epoll_ref ref,
 		      uint32_t events, const struct timespec *now);
-int udp_tap_handler(const struct ctx *c, uint8_t pif,
-		    sa_family_t af, const void *saddr, const void *daddr,
-		    uint8_t ttl, const struct pool *p, int idx,
-		    const struct timespec *now);
+unsigned int udp_tap_handler(const struct ctx *c, uint8_t pif, sa_family_t af,
+			     const void *saddr, const void *daddr, uint8_t ttl,
+			     const struct pool *p, int idx,
+			     const struct timespec *now);
 int udp_init(struct ctx *c);
 void udp_update_l2_buf(const unsigned char *eth_d);
 

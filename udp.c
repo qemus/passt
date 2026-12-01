@@ -1016,10 +1016,10 @@ fail:
  *
  * #syscalls sendmmsg
  */
-int udp_tap_handler(const struct ctx *c, uint8_t pif,
-		    sa_family_t af, const void *saddr, const void *daddr,
-		    uint8_t ttl, const struct pool *p, int idx,
-		    const struct timespec *now)
+unsigned int udp_tap_handler(const struct ctx *c, uint8_t pif, sa_family_t af,
+			     const void *saddr, const void *daddr, uint8_t ttl,
+			     const struct pool *p, int idx,
+			     const struct timespec *now)
 {
 	const struct flowside *toside;
 	struct mmsghdr mm[UIO_MAXIOV];
