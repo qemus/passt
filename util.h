@@ -147,7 +147,8 @@ struct ctx;
 union sockaddr_inany;
 
 int sock_l4(const struct ctx *c, enum epoll_type type,
-	    const union sockaddr_inany *sa, const char *ifname);
+	    const union sockaddr_inany *sa, const char *ifname,
+	    bool exclusive);
 int sock_l4_dualstack_any(const struct ctx *c, enum epoll_type type,
 			  in_port_t port, const char *ifname);
 int sock_unix(char *sock_path);

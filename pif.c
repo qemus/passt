@@ -114,7 +114,7 @@ int pif_listen(const struct ctx *c, uint8_t proto, uint8_t pif,
 		union sockaddr_inany sa;
 
 		pif_sockaddr(c, &sa, pif, addr, port);
-		ref.fd = sock_l4(c, type, &sa, ifname);
+		ref.fd = sock_l4(c, type, &sa, ifname, false);
 	}
 
 	if (ref.fd < 0)
