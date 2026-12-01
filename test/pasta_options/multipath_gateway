@@ -1,0 +1,97 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# PASST - Plug A Simple Socket Transport
+#  for qemu/UNIX domain socket mode
+#
+# PASTA - Pack A Subtle Tap Abstraction
+#  for network namespace/tap device mode
+#
+# test/pasta_options/multipath_gateway - Check gateway weights and ties
+
+htools	ip unshare sed grep
+
+set	OUT __STATEDIR__/multipath-gateway.out
+set	ERR __STATEDIR__/multipath-gateway.err
+
+def	ipv4
+set	FAMILY 4
+set	PREFIX 192.0.2.
+set	ADDRESS 192.0.2.10/24
+set	LINKLOCAL true
+set	ADDRESS_SETUP ip -__FAMILY__ address add __ADDRESS__ dev dummy0; __LINKLOCAL__
+endef
+
+def	ipv6
+set	FAMILY 6
+set	PREFIX 2001:db8:1::
+set	ADDRESS 2001:db8:1::10/64
+set	LINKLOCAL ip -6 addr add fe80::10/64 dev dummy0 nodad
+set	ADDRESS_SETUP ip -__FAMILY__ address add __ADDRESS__ dev dummy0 nodad; __LINKLOCAL__
+endef
+
+# Keep each invocation in its own user/network namespace
+# Reuse unshare's user namespace instead of creating another with pasta
+def	check_gateway
+set	LOG __STATEDIR__/ipv__FAMILY__-__CASE__.log
+set	LINK_SETUP ip link set lo up; ip link add dummy0 type dummy; ip link set dummy0 up
+set	ROUTE_SETUP ip -__FAMILY__ route add default __NEXTHOPS__
+set	ROUTE_SHOW ip -__FAMILY__ route show default
+set	NETWORK_SHOW ip -__FAMILY__ address show dev dummy0; ip -__FAMILY__ route show table all
+set	SETUP __LINK_SETUP__; __ADDRESS_SETUP__; __NETWORK_SHOW__; __ROUTE_SETUP__
+set	PASTA ./pasta --netns-only --ipv__FAMILY__-only --debug --interface dummy0
+hout	STATUS unshare --map-root-user --net -- sh -ec '__SETUP__; __ROUTE_SHOW__; exec __PASTA__ -- true' >'__LOG__' 2>&1; echo \$?
+host	cat '__LOG__'
+check	[ '__STATUS__' = '0' ]
+hout	ACTUAL sed --quiet 's/.*router: *//p' '__LOG__'
+info	Gateway: expected __EXPECTED__, actual __ACTUAL__
+check	[ '__ACTUAL__' = '__EXPECTED__' ]
+endef
+
+test	IPv4: first gateway wins an equal-weight tie
+set	CASE equal
+ipv4
+set	NEXTHOPS nexthop via __PREFIX__1 dev dummy0 weight 1 nexthop via __PREFIX__2 dev dummy0 weight 1
+set	EXPECTED __PREFIX__1
+check_gateway
+
+test	IPv6: first gateway wins an equal-weight tie
+set	CASE equal
+ipv6
+set	NEXTHOPS nexthop via __PREFIX__1 dev dummy0 weight 1 nexthop via __PREFIX__2 dev dummy0 weight 1
+set	EXPECTED __PREFIX__1
+check_gateway
+
+test	IPv4: first gateway with the highest weight wins
+set	CASE highest
+ipv4
+set	NEXTHOPS nexthop via __PREFIX__1 dev dummy0 weight 1 nexthop via __PREFIX__2 dev dummy0 weight 3 nexthop via __PREFIX__3 dev dummy0 weight 3
+set	EXPECTED __PREFIX__2
+check_gateway
+
+test	IPv6: first gateway with the highest weight wins
+set	CASE highest
+ipv6
+set	NEXTHOPS nexthop via __PREFIX__1 dev dummy0 weight 1 nexthop via __PREFIX__2 dev dummy0 weight 3 nexthop via __PREFIX__3 dev dummy0 weight 3
+set	EXPECTED __PREFIX__2
+check_gateway
+
+test	IPv4: lower-weight gateway does not replace the selected gateway
+set	CASE lower
+ipv4
+set	NEXTHOPS nexthop via __PREFIX__1 dev dummy0 weight 3 nexthop via __PREFIX__2 dev dummy0 weight 1
+set	EXPECTED __PREFIX__1
+check_gateway
+
+test	IPv6: lower-weight gateway does not replace the selected gateway
+set	CASE lower
+ipv6
+set	NEXTHOPS nexthop via __PREFIX__1 dev dummy0 weight 3 nexthop via __PREFIX__2 dev dummy0 weight 1
+set	EXPECTED __PREFIX__1
+check_gateway
+
+test	IPv4: gateway-less nexthop does not mask an equal-weight gateway
+set	CASE direct
+ipv4
+set	NEXTHOPS nexthop dev dummy0 weight 1 nexthop via __PREFIX__2 dev dummy0 weight 1
+set	EXPECTED __PREFIX__2
+check_gateway
