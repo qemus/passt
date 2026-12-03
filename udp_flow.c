@@ -393,7 +393,7 @@ static void udp_flush_flow(const struct ctx *c,
 {
 	/* We don't know exactly where the datagrams will come from, but we know
 	 * they'll have an interface and oport matching this flow */
-	udp_sock_fwd(c, uflow->s[sidei], -1, uflow->f.pif[sidei],
+	udp_sock_fwd(c, uflow->s[sidei], false, -1, uflow->f.pif[sidei],
 		     uflow->f.side[sidei].oport, now);
 }
 
