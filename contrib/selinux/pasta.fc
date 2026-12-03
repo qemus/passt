@@ -11,7 +11,7 @@
 /usr/bin/pasta						system_u:object_r:pasta_exec_t:s0
 /usr/bin/pasta.avx2					system_u:object_r:pasta_exec_t:s0
 /tmp/pasta\.pcap					system_u:object_r:pasta_log_t:s0
-/var/run/pasta\.pid					system_u:object_r:pasta_pid_t:s0
+/run/pasta\.pid						system_u:object_r:pasta_pid_t:s0
 /run/user/[0-9]+/netns				system_u:object_r:ifconfig_var_run_t:s0
 /run/user/[0-9]+/containers/networks/rootless-netns	system_u:object_r:ifconfig_var_run_t:s0
 # In case XDG_RUNTIME_DIR is not set (i.e. no systemd user session) Podman falls
