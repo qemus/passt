@@ -1641,7 +1641,7 @@ void tap_backend_init(struct ctx *c)
 	if (c->mode == MODE_VU) {
 		vu_init(c);
 		tap_sock_update_pool(&c->vdev->memory, 0);
-	} else {
+	} else if (!c->splice_only) {
 		tap_sock_update_pool(pkt_buf, sizeof(pkt_buf));
 	}
 

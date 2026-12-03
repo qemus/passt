@@ -415,7 +415,8 @@ int main(int argc, char **argv)
 	if (fwd_listen_init(c))
 		passt_exit(EXIT_FAILURE);
 
-	proto_update_l2_buf(c->guest_mac);
+	if (!c->splice_only)
+		proto_update_l2_buf(c->guest_mac);
 
 	if (c->ifi4 && !c->no_dhcp)
 		dhcp_init();
