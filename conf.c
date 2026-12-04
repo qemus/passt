@@ -2170,6 +2170,9 @@ void conf(struct ctx *c, int argc, char **argv)
 		if (c->no_splice)
 			die("--splice-only is incompatible with --no-splice");
 
+		if (c->fd_tap != -1)
+			die("--splice-only is incompatible with --fd");
+
 		c->host_lo_to_ns_lo = 1;
 		c->no_icmp = 1;
 		c->no_dns = 1;
