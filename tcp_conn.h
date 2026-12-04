@@ -34,7 +34,7 @@
  * @seq_ack_from_tap:	Last ACK number received from tap
  * @seq_from_tap:	Next sequence for packets from tap (not actually sent)
  * @seq_ack_to_tap:	Last ACK number sent to tap
- * @seq_init_from_tap:	Initial sequence number from tap
+ * @seq_init_from_tap:	Guest sequence base for bytes acknowledged by the peer
  */
 struct tcp_tap_conn {
 	/* Must be first element */
@@ -136,7 +136,7 @@ struct tcp_tap_conn {
  * @seq_ack_from_tap:	Last ACK number received from tap
  * @seq_from_tap:	Next sequence for packets from tap (not actually sent)
  * @seq_ack_to_tap:	Last ACK number sent to tap
- * @seq_init_from_tap:	Initial sequence number from tap
+ * @seq_init_from_tap:	Guest sequence base for bytes acknowledged by the peer
 */
 struct tcp_tap_transfer {
 	uint8_t		pif[SIDES];
