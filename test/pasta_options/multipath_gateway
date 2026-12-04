@@ -6,7 +6,7 @@
 # PASTA - Pack A Subtle Tap Abstraction
 #  for network namespace/tap device mode
 #
-# test/pasta_options/multipath_gateway - Check gateway weights and ties
+# test/pasta_options/multipath_gateway - Check gateway selection
 
 htools	ip unshare sed grep
 
@@ -19,6 +19,7 @@ set	PREFIX 192.0.2.
 set	ADDRESS 192.0.2.10/24
 set	LINKLOCAL true
 set	ADDRESS_SETUP ip -__FAMILY__ address add __ADDRESS__ dev dummy0; __LINKLOCAL__
+set	OTHER_INTERFACE_SETUP true
 endef
 
 def	ipv6
@@ -27,6 +28,19 @@ set	PREFIX 2001:db8:1::
 set	ADDRESS 2001:db8:1::10/64
 set	LINKLOCAL ip -6 addr add fe80::10/64 dev dummy0 nodad
 set	ADDRESS_SETUP ip -__FAMILY__ address add __ADDRESS__ dev dummy0 nodad; __LINKLOCAL__
+set	OTHER_INTERFACE_SETUP true
+endef
+
+def	ipv4_other_interface
+ipv4
+set	OTHER_PREFIX 198.51.100.
+set	OTHER_INTERFACE_SETUP ip link add dummy1 type dummy; ip link set dummy1 up; ip -4 address add __OTHER_PREFIX__10/24 dev dummy1
+endef
+
+def	ipv6_other_interface
+ipv6
+set	OTHER_PREFIX 2001:db8:2::
+set	OTHER_INTERFACE_SETUP ip link add dummy1 type dummy; ip link set dummy1 up; ip -6 address add __OTHER_PREFIX__10/64 dev dummy1 nodad
 endef
 
 # Keep each invocation in its own user/network namespace
@@ -37,7 +51,7 @@ set	LINK_SETUP ip link set lo up; ip link add dummy0 type dummy; ip link set dum
 set	ROUTE_SETUP ip -__FAMILY__ route add default __NEXTHOPS__
 set	ROUTE_SHOW ip -__FAMILY__ route show default
 set	NETWORK_SHOW ip -__FAMILY__ address show dev dummy0; ip -__FAMILY__ route show table all
-set	SETUP __LINK_SETUP__; __ADDRESS_SETUP__; __NETWORK_SHOW__; __ROUTE_SETUP__
+set	SETUP __LINK_SETUP__; __ADDRESS_SETUP__; __OTHER_INTERFACE_SETUP__; __NETWORK_SHOW__; __ROUTE_SETUP__
 set	PASTA ./pasta --netns-only --ipv__FAMILY__-only --debug --interface dummy0
 hout	STATUS unshare --map-root-user --net -- sh -ec '__SETUP__; __ROUTE_SHOW__; exec __PASTA__ -- true' >'__LOG__' 2>&1; echo \$?
 host	cat '__LOG__'
@@ -94,4 +108,32 @@ set	CASE direct
 ipv4
 set	NEXTHOPS nexthop dev dummy0 weight 1 nexthop via __PREFIX__2 dev dummy0 weight 1
 set	EXPECTED __PREFIX__2
+check_gateway
+
+test	IPv4: higher-weight gateway on another interface is ignored
+set	CASE other-after
+ipv4_other_interface
+set	NEXTHOPS nexthop via __PREFIX__1 dev dummy0 weight 1 nexthop via __OTHER_PREFIX__1 dev dummy1 weight 3
+set	EXPECTED __PREFIX__1
+check_gateway
+
+test	IPv6: higher-weight gateway on another interface is ignored
+set	CASE other-after
+ipv6_other_interface
+set	NEXTHOPS nexthop via __PREFIX__1 dev dummy0 weight 1 nexthop via __OTHER_PREFIX__1 dev dummy1 weight 3
+set	EXPECTED __PREFIX__1
+check_gateway
+
+test	IPv4: selected interface can be the second multipath nexthop
+set	CASE other-before
+ipv4_other_interface
+set	NEXTHOPS nexthop via __OTHER_PREFIX__1 dev dummy1 weight 3 nexthop via __PREFIX__1 dev dummy0 weight 1
+set	EXPECTED __PREFIX__1
+check_gateway
+
+test	IPv6: selected interface can be the second multipath nexthop
+set	CASE other-before
+ipv6_other_interface
+set	NEXTHOPS nexthop via __OTHER_PREFIX__1 dev dummy1 weight 3 nexthop via __PREFIX__1 dev dummy0 weight 1
+set	EXPECTED __PREFIX__1
 check_gateway
