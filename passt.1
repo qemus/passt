@@ -288,8 +288,8 @@ Configure the host nameserver which guest or namespace queries to the
 be specified zero to two times (once for IPv4, once for IPv6).
 By default, the first nameserver from the host's
 \fI/etc/resolv.conf\fR. In pasta mode, on Linux 5.12 or later, this
-default follows changes to that file: new DNS flows go to its current
-first nameserver of the same IP version, while existing flows keep their
+default follows changes to that file: new DNS flows go to the first
+nameserver listed for each IP version, while existing flows keep their
 target until they expire.
 
 .TP
