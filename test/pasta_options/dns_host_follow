@@ -13,16 +13,22 @@ htools	unshare mount grep
 test	Host nameserver follows changes to resolv.conf
 set	DIR __STATEDIR__/resolv
 set	LOG_FILE __STATEDIR__/resolv.log
+set	DONE __STATEDIR__/resolv.done
 
 passt	unshare -rUm
 passt	mkdir -p __DIR__/upper __DIR__/work
 passt	mount -t overlay -o lowerdir=/etc,upperdir=__DIR__/upper,workdir=__DIR__/work none /etc
 passt	echo "nameserver 192.0.2.1" > /etc/r && mv /etc/r /etc/resolv.conf
-passt	./pasta -d -l __LOG_FILE__ --dns-forward 192.0.2.53 -- sleep 3 2>/dev/null &
+passt	./pasta -d -l __LOG_FILE__ --dns-forward 192.0.2.53 -- sh -c 'while [ ! -e __DONE__ ]; do sleep 0.1; done' 2>/dev/null &
 sleep	1
 passt	echo "nameserver 192.0.2.2" > /etc/r && mv /etc/r /etc/resolv.conf
 sleep	1
 check	grep -q "new host nameserver 192.0.2.2" __LOG_FILE__
-passt	wait
+
+test	Host nameserver removed from resolv.conf is forgotten
+passt	echo "nameserver 2001:db8::1" > /etc/r && mv /etc/r /etc/resolv.conf
+sleep	1
+passt	touch __DONE__ && wait
+check	grep -q "removed nameserver 192.0.2.2" __LOG_FILE__
 passt	umount /etc
 passt	exit
