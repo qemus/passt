@@ -131,6 +131,10 @@ corenet_tcp_sendrecv_all_ports(passt_t)
 corenet_udp_sendrecv_all_ports(passt_t)
 
 sysnet_read_config(passt_t)
+# Watch the directory holding resolv.conf for changes: conf_resolv_watch()
+files_watch_etc_dirs(passt_t)
+networkmanager_watch_pid_dirs(passt_t)
+systemd_resolved_watch_pid_dirs(passt_t)
 
 allow passt_t node_t:icmp_socket { name_bind node_bind };
 allow passt_t port_t:icmp_socket name_bind;

@@ -30,5 +30,18 @@ passt	echo "nameserver 2001:db8::1" > /etc/r && mv /etc/r /etc/resolv.conf
 sleep	1
 passt	touch __DONE__ && wait
 check	grep -q "removed nameserver 192.0.2.2" __LOG_FILE__
+
+test	Host nameserver follows changes to resolv.conf in passt mode
+set	PASST_LOG __STATEDIR__/resolv_passt.log
+set	PIDFILE __STATEDIR__/resolv_passt.pid
+passt	echo "nameserver 192.0.2.1" > /etc/r && mv /etc/r /etc/resolv.conf
+passt	./passt -d -l __PASST_LOG__ -P __PIDFILE__ -s __STATEDIR__/resolv.sock --dns-forward 192.0.2.53
+passt	echo "nameserver 192.0.2.2" > /etc/r && mv /etc/r /etc/resolv.conf
+sleep	1
+passt	echo "nameserver 2001:db8::1" > /etc/r && mv /etc/r /etc/resolv.conf
+sleep	1
+passt	kill $(cat __PIDFILE__)
 passt	umount /etc
 passt	exit
+check	grep -q "new host nameserver 192.0.2.2" __PASST_LOG__
+check	grep -q "removed nameserver 192.0.2.2" __PASST_LOG__

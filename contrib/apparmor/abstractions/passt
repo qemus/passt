@@ -17,6 +17,10 @@
 
   include <abstractions/nameservice>		# get_dns(), conf.c
 
+  # Host's resolv.conf in /run, read via a detached copy of its directory,
+  # with paths relative to /run: conf_resolv_watch(), conf_resolv_update()
+  /{NetworkManager,connman,netconfig,resolvconf,systemd/resolve}/resolv.conf r,
+
   capability net_bind_service,			# isolation.c, conf.c
   capability setuid,
   capability setgid,
