@@ -113,8 +113,18 @@ static int udp_flow_sock(const struct ctx *c,
 	 * steal each other's replies.  In that case let the kernel pick a free
 	 * port instead, and udp_flow_new() records it.  Listening sockets and
 	 * the flows they initiate keep SO_REUSEADDR, as they must share ports.
+	 *
+	 * Exceptions are multicast and broadcast destinations: host
+	 * processes legitimately share a port there, mDNS being the common
+	 * case, so an exclusive bind would keep them from working, and, the
+	 * other way around, packets sent from the ephemeral port we'd fall
+	 * back to are not usable: mDNS from a source port other than 5353
+	 * is ignored by receivers (RFC 6762, 6).  Sharing can't cause the
+	 * issue described in bug 223 there: multicast replies depend on
+	 * group membership, not on port sharing.
 	 */
-	bool exclusive = sidei == TGTSIDE && uflow->f.pif[INISIDE] == PIF_TAP;
+	bool exclusive = sidei == TGTSIDE && uflow->f.pif[INISIDE] == PIF_TAP &&
+			 !inany_is_multicast(&side->eaddr);
 	int rc;
 	int s;
 
