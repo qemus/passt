@@ -168,6 +168,10 @@ struct mount_attr {
 };
 #endif
 
+#ifndef TCP_NOTSENT_LOWAT
+#define TCP_NOTSENT_LOWAT	25
+#endif
+
 #ifndef TCP_REPAIR_ON
 #define TCP_REPAIR_ON		1
 #define TCP_REPAIR_OFF		0

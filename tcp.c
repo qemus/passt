@@ -821,6 +821,22 @@ static void tcp_sock_set_nodelay(int s)
 }
 
 /**
+ * tcp_sock_set_notsent_lowat() - Disable the unsent data limit for tap flows
+ * @s:		Socket for the non-tap side of the connection
+ */
+static void tcp_sock_set_notsent_lowat(int s)
+{
+	unsigned int lowat = UINT_MAX;
+
+	/* Our advertised window accounts for send buffer space, but a lower
+	 * tcp_notsent_lowat can cause short writes even with space left.
+	 * We don't buffer the remainder, so the peer has to retransmit it.
+	 */
+	if (setsockopt(s, SOL_TCP, TCP_NOTSENT_LOWAT, &lowat, sizeof(lowat)))
+		debug("TCP: failed to set TCP_NOTSENT_LOWAT on socket %i", s);
+}
+
+/**
  * tcp_update_csum() - Calculate TCP checksum
  * @psum:	Unfolded partial checksum of the IPv4 or IPv6 pseudo-header
  * @th:		TCP header (updated)
@@ -1766,6 +1782,7 @@ static void tcp_conn_from_tap(const struct ctx *c, sa_family_t af,
 	}
 
 	conn->sock = s;
+	tcp_sock_set_notsent_lowat(s);
 	conn->timer = -1;
 	flow_epollid_set(&conn->f, EPOLLFD_ID_DEFAULT);
 	if (flow_epoll_set(&conn->f, EPOLL_CTL_ADD, 0, s, TGTSIDE) < 0) {
@@ -2580,6 +2597,7 @@ static void tcp_tap_conn_from_sock(const struct ctx *c, union flow *flow,
 	uint64_t hash;
 
 	conn->sock = s;
+	tcp_sock_set_notsent_lowat(s);
 	conn->timer = -1;
 	conn->ws_to_tap = conn->ws_from_tap = 0;
 
@@ -3762,6 +3780,7 @@ static int tcp_flow_repair_socket(struct ctx *c, struct tcp_tap_conn *conn)
 				s);
 
 	tcp_sock_set_nodelay(s);
+	tcp_sock_set_notsent_lowat(s);
 
 	if ((rc = tcp_flow_repair_on(c, conn)))
 		goto err;
