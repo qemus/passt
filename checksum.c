@@ -259,6 +259,11 @@ void csum_udp6(struct udphdr *udp6hr,
 
 	psum = csum_unfolded(udp6hr, sizeof(*udp6hr), psum);
 	udp6hr->check = csum_iov_tail(data, psum, dlen);
+
+	/* RFC 8200, 8.1: zero means "no checksum", which IPv6 doesn't allow */
+	/* cppcheck-suppress [knownConditionTrueFalse,unmatchedSuppression] */
+	if (!udp6hr->check)
+		udp6hr->check = 0xffff;
 }
 
 /**
