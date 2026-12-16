@@ -22,6 +22,7 @@ set	DESTINATION 203.0.113.0/24
 set	LINKLOCAL true
 set	ADDRESS_SETUP ip -__FAMILY__ address add __ADDRESS__ dev dummy0
 set	OTHER_INTERFACE_SETUP true
+set	OTHER_ROUTE_SETUP true
 endef
 
 def	ipv6
@@ -33,18 +34,21 @@ set	DESTINATION 2001:db8:3::/64
 set	LINKLOCAL ip -6 addr add fe80::10/64 dev dummy0 nodad
 set	ADDRESS_SETUP ip -__FAMILY__ address add __ADDRESS__ dev dummy0 nodad
 set	OTHER_INTERFACE_SETUP true
+set	OTHER_ROUTE_SETUP true
 endef
 
 def	ipv4_other_interface
 ipv4
 set	OTHER_PREFIX 198.51.100.
 set	OTHER_INTERFACE_SETUP ip link add dummy1 type dummy; ip link set dummy1 up; ip -4 address add __OTHER_PREFIX__10/24 dev dummy1
+set	OTHER_ROUTE_SETUP ip -4 route add 192.18.0.0/24 nexthop via __OTHER_PREFIX__1 dev dummy1 nexthop via __OTHER_PREFIX__2 dev dummy1
 endef
 
 def	ipv6_other_interface
 ipv6
 set	OTHER_PREFIX 2001:db8:2::
 set	OTHER_INTERFACE_SETUP ip link add dummy1 type dummy; ip link set dummy1 up; ip -6 address add __OTHER_PREFIX__10/64 dev dummy1 nodad
+set	OTHER_ROUTE_SETUP ip -6 route add 2001:db8:4::/64 nexthop via __OTHER_PREFIX__1 dev dummy1 nexthop via __OTHER_PREFIX__2 dev dummy1
 endef
 
 def	setup_network
@@ -80,6 +84,7 @@ set	ADDRESS_SETUP __ADDRESS_SETUP__ noprefixroute
 set	ROUTE_SETUP ip -__FAMILY__ route add __NETWORK__ dev dummy0
 set	ROUTE_SETUP __ROUTE_SETUP__; ip -__FAMILY__ route add default metric 42 __NEXTHOPS__
 set	ROUTE_SETUP __ROUTE_SETUP__; ip -__FAMILY__ route add __DESTINATION__ metric 42 __NEXTHOPS__
+set	ROUTE_SETUP __ROUTE_SETUP__; __OTHER_ROUTE_SETUP__
 setup_network
 
 # pasta creates one TAP from the selected template (--interface dummy0).
@@ -187,6 +192,74 @@ set	NEXTHOPS nexthop via __OTHER_PREFIX__1 dev dummy1 weight 3 nexthop via __PRE
 set	EXPECTED __PREFIX__1
 check_gateway
 
+test	IPv4: copy routes with the selected nexthop first
+set	CASE other-after
+ipv4_other_interface
+set	NEXTHOPS nexthop via __PREFIX__1 dev dummy0 weight 1 nexthop via __OTHER_PREFIX__1 dev dummy1 weight 3
+set	EXPECTED_PATHS [{"gateway":"__PREFIX__1","weight":1},{"gateway":"__OTHER_PREFIX__1","weight":3}]
+check_routes
+
+test	IPv6: copy routes with the selected nexthop first
+set	CASE other-after
+ipv6_other_interface
+set	NEXTHOPS nexthop via __PREFIX__1 dev dummy0 weight 1 nexthop via __OTHER_PREFIX__1 dev dummy1 weight 3
+set	EXPECTED_PATHS [{"gateway":"__PREFIX__1","weight":1},{"gateway":"__OTHER_PREFIX__1","weight":3}]
+check_routes
+
+test	IPv4: copy routes with the selected nexthop last
+set	CASE other-before
+ipv4_other_interface
+set	NEXTHOPS nexthop via __OTHER_PREFIX__1 dev dummy1 weight 3 nexthop via __PREFIX__1 dev dummy0 weight 1
+set	EXPECTED_PATHS [{"gateway":"__OTHER_PREFIX__1","weight":3},{"gateway":"__PREFIX__1","weight":1}]
+check_routes
+
+test	IPv6: copy routes with the selected nexthop last
+set	CASE other-before
+ipv6_other_interface
+set	NEXTHOPS nexthop via __OTHER_PREFIX__1 dev dummy1 weight 3 nexthop via __PREFIX__1 dev dummy0 weight 1
+set	EXPECTED_PATHS [{"gateway":"__OTHER_PREFIX__1","weight":3},{"gateway":"__PREFIX__1","weight":1}]
+check_routes
+
+test	IPv4: copy routes with an alternate interface down
+set	CASE other-down
+ipv4_other_interface
+# Create the routes before lowering dummy1 so its nexthops carry dead/linkdown
+set	OTHER_ROUTE_SETUP __OTHER_ROUTE_SETUP__; ip link set dummy1 down
+set	NEXTHOPS nexthop via __PREFIX__1 dev dummy0 weight 1 nexthop via __OTHER_PREFIX__1 dev dummy1 weight 3
+set	EXPECTED_PATHS [{"gateway":"__PREFIX__1","weight":1},{"gateway":"__OTHER_PREFIX__1","weight":3}]
+check_routes
+
+test	IPv6: copy routes with an alternate interface down
+set	CASE other-down
+ipv6_other_interface
+# Create the routes before lowering dummy1 so its nexthops carry dead/linkdown
+set	OTHER_ROUTE_SETUP __OTHER_ROUTE_SETUP__; ip link set dummy1 down
+set	NEXTHOPS nexthop via __PREFIX__1 dev dummy0 weight 1 nexthop via __OTHER_PREFIX__1 dev dummy1 weight 3
+set	EXPECTED_PATHS [{"gateway":"__PREFIX__1","weight":1},{"gateway":"__OTHER_PREFIX__1","weight":3}]
+check_routes
+
+test	IPv4: preserve all nexthops and their weights
+set	CASE multiple
+ipv4_other_interface
+set	NEXTHOPS nexthop via __PREFIX__1 dev dummy0 weight 1 nexthop via __OTHER_PREFIX__1 dev dummy1 weight 2 nexthop via __PREFIX__2 dev dummy0 weight 3
+set	EXPECTED_PATHS [{"gateway":"__PREFIX__1","weight":1},{"gateway":"__OTHER_PREFIX__1","weight":2},{"gateway":"__PREFIX__2","weight":3}]
+check_routes
+
+test	IPv6: preserve all nexthops and their weights
+set	CASE multiple
+ipv6_other_interface
+set	NEXTHOPS nexthop via __PREFIX__1 dev dummy0 weight 1 nexthop via __OTHER_PREFIX__1 dev dummy1 weight 2 nexthop via __PREFIX__2 dev dummy0 weight 3
+set	EXPECTED_PATHS [{"gateway":"__PREFIX__1","weight":1},{"gateway":"__OTHER_PREFIX__1","weight":2},{"gateway":"__PREFIX__2","weight":3}]
+check_routes
+
+# IPv6 does not support device-only nexthops in multipath routes
+test	IPv4: preserve a nexthop with no gateway on another interface
+set	CASE direct-other
+ipv4_other_interface
+set	NEXTHOPS nexthop dev dummy1 weight 3 nexthop via __PREFIX__1 dev dummy0 weight 1
+set	EXPECTED_PATHS [{"gateway":null,"weight":3},{"gateway":"__PREFIX__1","weight":1}]
+check_routes
+
 test	IPv4: copy routes with all nexthops on the selected interface
 set	CASE same-interface
 ipv4
@@ -199,4 +272,11 @@ set	CASE same-interface
 ipv6
 set	NEXTHOPS nexthop via __PREFIX__1 dev dummy0 weight 1 nexthop via __PREFIX__2 dev dummy0 weight 3
 set	EXPECTED_PATHS [{"gateway":"__PREFIX__1","weight":1},{"gateway":"__PREFIX__2","weight":3}]
+check_routes
+
+test	IPv4: preserve duplicate gateways after interface translation
+set	CASE duplicate
+ipv4_other_interface
+set	NEXTHOPS nexthop via __PREFIX__1 dev dummy0 weight 1 nexthop via __PREFIX__1 dev dummy1 weight 3 onlink
+set	EXPECTED_PATHS [{"gateway":"__PREFIX__1","weight":1},{"gateway":"__PREFIX__1","weight":3}]
 check_routes

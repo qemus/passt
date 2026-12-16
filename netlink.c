@@ -593,19 +593,21 @@ static struct rtattr *nl_route_nh_gateway(const struct rtnexthop *rtnh)
  * Update nexthop interface indices in place before copying the route.
  * Gateway addresses are preserved.
  *
- * Return: true if all nexthops used the source interface, false otherwise
+ * Return: true if any nexthops used the source interface, false otherwise
  */
 static bool nl_route_dup_multipath(struct rtattr *rta, unsigned int ifi_src,
 				   unsigned int ifi_dst)
 {
 	int nh_len = RTA_PAYLOAD(rta);
 	struct rtnexthop *rtnh;
+	bool found = false;
 
 	for (rtnh = RTA_DATA(rta); RTNH_OK(rtnh, nh_len);
 	     rtnh = RTNH_NEXT_AND_DEC(rtnh, nh_len)) {
-		if (rtnh->rtnh_ifindex != (int)ifi_src)
-			return false;
+		if (rtnh->rtnh_ifindex == (int)ifi_src)
+			found = true;
 		rtnh->rtnh_ifindex = ifi_dst;
+		rtnh->rtnh_flags &= ~RTNH_COMPARE_MASK;
 
 		/* Rewriting rtnh_ifindex moves this nexthop onto the namespace's
 		 * link to pasta. Pasta answers ARP requests and neighbour
@@ -623,7 +625,7 @@ static bool nl_route_dup_multipath(struct rtattr *rta, unsigned int ifi_src,
 			rtnh->rtnh_flags |= RTNH_F_ONLINK;
 	}
 
-	return true;
+	return found;
 }
 
 /**
@@ -716,15 +718,13 @@ int nl_route_dup(int s_src, unsigned int ifi_src,
 			rtm->rtm_flags &= ~RTNH_COMPARE_MASK;
 
 			/* RTA_OIF and RTA_MULTIPATH attributes carry the
-			 * identifier of a host interface. If they match the
-			 * host interface we're copying from, change them to
+			 * identifier of a host interface. Change them to
 			 * match the corresponding identifier in the target
 			 * namespace.
 			 *
-			 * If RTA_OIF doesn't match (NETLINK_GET_STRICT_CHK not
-			 * available), or if any interface index in nexthop
-			 * objects differ from the host interface, discard the
-			 * route altogether.
+			 * Discard routes with a different RTA_OIF when
+			 * NETLINK_GET_STRICT_CHK is unavailable, or multipath
+			 * routes with no nexthops on the source interface.
 			 */
 			if (tb[RTA_OIF]) {
 				if (*(unsigned int *)RTA_DATA(tb[RTA_OIF]) !=
