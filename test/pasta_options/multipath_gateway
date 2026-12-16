@@ -101,7 +101,9 @@ host	cat '__LOG__' '__OUT__'
 check	[ '__STATUS__' = '0' ]
 # Restrict these checks to the gateway and multipath routes under test
 set	ROUTES .[] | select(.gateway or .nexthops)
-set	PATHS .nexthops[]
+# When IPv6 gateway deduplication leaves only one nexthop, ip -j prints it
+# directly on the route. Routes with multiple nexthops use .nexthops.
+set	PATHS (.nexthops // [.])[]
 
 # Compare destinations, metrics and ordered nexthops for nexthops with gateways
 set	PATH_FIELDS {gateway, dev, weight: (.weight // 1)} + if .gateway then {flags} else {} end
@@ -279,4 +281,18 @@ set	CASE duplicate
 ipv4_other_interface
 set	NEXTHOPS nexthop via __PREFIX__1 dev dummy0 weight 1 nexthop via __PREFIX__1 dev dummy1 weight 3 onlink
 set	EXPECTED_PATHS [{"gateway":"__PREFIX__1","weight":1},{"gateway":"__PREFIX__1","weight":3}]
+check_routes
+
+test	IPv6: keep the first of identical link-local gateways
+set	CASE duplicate
+ipv6_other_interface
+set	NEXTHOPS nexthop via fe80::1 dev dummy0 weight 1 nexthop via fe80::1 dev dummy1 weight 3
+set	EXPECTED_PATHS [{"gateway":"fe80::1","weight":1}]
+check_routes
+
+test	IPv6: preserve distinct gateways when removing a duplicate
+set	CASE duplicate-mixed
+ipv6_other_interface
+set	NEXTHOPS nexthop via fe80::1 dev dummy0 weight 1 nexthop via fe80::1 dev dummy1 weight 3 nexthop via fe80::2 dev dummy1 weight 2
+set	EXPECTED_PATHS [{"gateway": "fe80::1","weight":1},{"gateway":"fe80::2","weight":2}]
 check_routes

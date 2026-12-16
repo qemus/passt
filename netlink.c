@@ -589,6 +589,7 @@ static struct rtattr *nl_route_nh_gateway(const struct rtnexthop *rtnh)
  * @rta:	RTA_MULTIPATH attribute to update
  * @ifi_src:	Source interface index
  * @ifi_dst:	Destination interface index in the namespace
+ * @af:	Address family
  *
  * Update nexthop interface indices in place before copying the route.
  * Gateway addresses are preserved.
@@ -596,14 +597,17 @@ static struct rtattr *nl_route_nh_gateway(const struct rtnexthop *rtnh)
  * Return: true if any nexthops used the source interface, false otherwise
  */
 static bool nl_route_dup_multipath(struct rtattr *rta, unsigned int ifi_src,
-				   unsigned int ifi_dst)
+				   unsigned int ifi_dst, sa_family_t af)
 {
+	struct rtnexthop *rtnh, *next, *dst = RTA_DATA(rta);
+	size_t old_len = RTA_ALIGN(rta->rta_len);
 	int nh_len = RTA_PAYLOAD(rta);
-	struct rtnexthop *rtnh;
 	bool found = false;
 
-	for (rtnh = RTA_DATA(rta); RTNH_OK(rtnh, nh_len);
-	     rtnh = RTNH_NEXT_AND_DEC(rtnh, nh_len)) {
+	for (rtnh = RTA_DATA(rta); RTNH_OK(rtnh, nh_len); rtnh = next) {
+		const struct rtattr *gw = nl_route_nh_gateway(rtnh);
+		next = RTNH_NEXT_AND_DEC(rtnh, nh_len);
+
 		if (rtnh->rtnh_ifindex == (int)ifi_src)
 			found = true;
 		rtnh->rtnh_ifindex = ifi_dst;
@@ -621,8 +625,35 @@ static bool nl_route_dup_multipath(struct rtattr *rta, unsigned int ifi_src,
 		 * Skip nexthop without gateway, as they already send directly over
 		 * the link and Linux rejects RTNH_F_ONLINK on such nexthops.
 		*/
-		if (nl_route_nh_gateway(rtnh))
+		if (gw)
 			rtnh->rtnh_flags |= RTNH_F_ONLINK;
+
+		/* IPv6 rejects duplicate gateways on the same interface.
+		 * Keep the first if translating the interfaces generates duplicates.
+		*/
+		if (af == AF_INET6) {
+			struct rtnexthop *prev;
+
+			for (prev = RTA_DATA(rta); prev != dst;
+			     prev = RTNH_NEXT(prev)) {
+				if (!nl_rtattr_cmp(gw,
+						   nl_route_nh_gateway(prev)))
+					break;
+			}
+			if (prev != dst)
+				continue;
+		}
+
+		memmove(dst, rtnh, RTNH_ALIGN(rtnh->rtnh_len));
+		dst = RTNH_NEXT(dst);
+	}
+
+	/* Preserve following attributes and message boundaries in the dump */
+	rta->rta_len = (char *)dst - (char *)rta;
+	if (RTA_ALIGN(rta->rta_len) < old_len) {
+		struct rtattr *padding = (struct rtattr *)dst;
+		padding->rta_type = RTA_UNSPEC;
+		padding->rta_len = old_len - RTA_ALIGN(rta->rta_len);
 	}
 
 	return found;
@@ -734,7 +765,8 @@ int nl_route_dup(int s_src, unsigned int ifi_src,
 					ifi_dst;
 			} else if (tb[RTA_MULTIPATH] &&
 				   !nl_route_dup_multipath(tb[RTA_MULTIPATH],
-							   ifi_src, ifi_dst)) {
+							   ifi_src, ifi_dst,
+							   af)) {
 				continue;
 			}
 
