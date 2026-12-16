@@ -565,6 +565,33 @@ static int nl_rtattr_cmp(const struct rtattr *rta1, const struct rtattr *rta2)
 }
 
 /**
+ * nl_route_dup_multipath() - Rewrite nexthops for the target namespace
+ * @rta:	RTA_MULTIPATH attribute to update
+ * @ifi_src:	Source interface index
+ * @ifi_dst:	Destination interface index in the namespace
+ *
+ * Update nexthop interface indices in place before copying the route.
+ * Gateway addresses are preserved.
+ *
+ * Return: true if all nexthops used the source interface, false otherwise
+ */
+static bool nl_route_dup_multipath(struct rtattr *rta, unsigned int ifi_src,
+				   unsigned int ifi_dst)
+{
+	int nh_len = RTA_PAYLOAD(rta);
+	struct rtnexthop *rtnh;
+
+	for (rtnh = RTA_DATA(rta); RTNH_OK(rtnh, nh_len);
+	     rtnh = RTNH_NEXT_AND_DEC(rtnh, nh_len)) {
+		if (rtnh->rtnh_ifindex != (int)ifi_src)
+			return false;
+		rtnh->rtnh_ifindex = ifi_dst;
+	}
+
+	return true;
+}
+
+/**
  * nl_route_dup() - Copy routes for given interface and address family
  * @s_src:	Netlink socket in source namespace
  * @ifi_src:	Source interface index
@@ -670,27 +697,10 @@ int nl_route_dup(int s_src, unsigned int ifi_src,
 					continue;
 				*(unsigned int *)RTA_DATA(tb[RTA_OIF]) =
 					ifi_dst;
-			} else if (tb[RTA_MULTIPATH]) {
-				int nh_len = RTA_PAYLOAD(tb[RTA_MULTIPATH]);
-				struct rtnexthop *rtnh;
-				bool discard = false;
-
-				for (rtnh = (struct rtnexthop *)
-					    RTA_DATA(tb[RTA_MULTIPATH]);
-				     RTNH_OK(rtnh, nh_len);
-				     rtnh = RTNH_NEXT_AND_DEC(rtnh, nh_len)) {
-					int src = (int)ifi_src;
-
-					if (rtnh->rtnh_ifindex != src) {
-						discard = true;
-						break;
-					}
-
-					rtnh->rtnh_ifindex = ifi_dst;
-				}
-
-				if (discard)
-					continue;
+			} else if (tb[RTA_MULTIPATH] &&
+				   !nl_route_dup_multipath(tb[RTA_MULTIPATH],
+							   ifi_src, ifi_dst)) {
+				continue;
 			}
 
 			/* Strip RTA_PREFSRC attributes: host routes might
