@@ -565,6 +565,26 @@ static int nl_rtattr_cmp(const struct rtattr *rta1, const struct rtattr *rta2)
 }
 
 /**
+ * nl_route_nh_gateway() - Find the gateway attribute of a multipath nexthop
+ * @rtnh:	Nexthop to inspect
+ *
+ * Return: the gateway attribute, or NULL for a nexthop without gateway
+ */
+static struct rtattr *nl_route_nh_gateway(const struct rtnexthop *rtnh)
+{
+	size_t len = rtnh->rtnh_len - sizeof(*rtnh);
+	struct rtattr *rta;
+
+	for (rta = RTNH_DATA(rtnh); RTA_OK(rta, len);
+	     rta = RTA_NEXT(rta, len)) {
+		if (rta->rta_type == RTA_GATEWAY || rta->rta_type == RTA_VIA)
+			return rta;
+	}
+
+	return NULL;
+}
+
+/**
  * nl_route_dup_multipath() - Rewrite nexthops for the target namespace
  * @rta:	RTA_MULTIPATH attribute to update
  * @ifi_src:	Source interface index
@@ -586,6 +606,21 @@ static bool nl_route_dup_multipath(struct rtattr *rta, unsigned int ifi_src,
 		if (rtnh->rtnh_ifindex != (int)ifi_src)
 			return false;
 		rtnh->rtnh_ifindex = ifi_dst;
+
+		/* Rewriting rtnh_ifindex moves this nexthop onto the namespace's
+		 * link to pasta. Pasta answers ARP requests and neighbour
+		 * solicitations for its gateway, even without a connected route
+		 * covering the gateway address in the namespace.
+		 *
+		 * Set RTNH_F_ONLINK while rewriting the nexthop so the kernel
+		 * accepts the gateway without that route. For RTA_MULTIPATH,
+		 * this flag belongs in each nexthop's rtnh_flags.
+		 *
+		 * Skip nexthop without gateway, as they already send directly over
+		 * the link and Linux rejects RTNH_F_ONLINK on such nexthops.
+		*/
+		if (nl_route_nh_gateway(rtnh))
+			rtnh->rtnh_flags |= RTNH_F_ONLINK;
 	}
 
 	return true;

@@ -6,9 +6,9 @@
 # PASTA - Pack A Subtle Tap Abstraction
 #  for network namespace/tap device mode
 #
-# test/pasta_options/multipath_gateway - Check gateway selection
+# test/pasta_options/multipath_gateway - Check gateway selection and route copying
 
-htools	ip unshare sed grep
+htools	ip unshare sed grep jq diff
 
 set	OUT __STATEDIR__/multipath-gateway.out
 set	ERR __STATEDIR__/multipath-gateway.err
@@ -16,18 +16,22 @@ set	ERR __STATEDIR__/multipath-gateway.err
 def	ipv4
 set	FAMILY 4
 set	PREFIX 192.0.2.
-set	ADDRESS 192.0.2.10/24
+set	ADDRESS __PREFIX__10/24
+set	NETWORK __PREFIX__0/24
+set	DESTINATION 203.0.113.0/24
 set	LINKLOCAL true
-set	ADDRESS_SETUP ip -__FAMILY__ address add __ADDRESS__ dev dummy0; __LINKLOCAL__
+set	ADDRESS_SETUP ip -__FAMILY__ address add __ADDRESS__ dev dummy0
 set	OTHER_INTERFACE_SETUP true
 endef
 
 def	ipv6
 set	FAMILY 6
 set	PREFIX 2001:db8:1::
-set	ADDRESS 2001:db8:1::10/64
+set	ADDRESS __PREFIX__10/64
+set	NETWORK __PREFIX__/64
+set	DESTINATION 2001:db8:3::/64
 set	LINKLOCAL ip -6 addr add fe80::10/64 dev dummy0 nodad
-set	ADDRESS_SETUP ip -__FAMILY__ address add __ADDRESS__ dev dummy0 nodad; __LINKLOCAL__
+set	ADDRESS_SETUP ip -__FAMILY__ address add __ADDRESS__ dev dummy0 nodad
 set	OTHER_INTERFACE_SETUP true
 endef
 
@@ -43,22 +47,67 @@ set	OTHER_PREFIX 2001:db8:2::
 set	OTHER_INTERFACE_SETUP ip link add dummy1 type dummy; ip link set dummy1 up; ip -6 address add __OTHER_PREFIX__10/64 dev dummy1 nodad
 endef
 
-# Keep each invocation in its own user/network namespace
+def	setup_network
+set	LINK_SETUP ip link set lo up; ip link add dummy0 type dummy; ip link set dummy0 up
+set	SETUP __LINK_SETUP__; __ADDRESS_SETUP__; __LINKLOCAL__; __OTHER_INTERFACE_SETUP__; __ROUTE_SETUP__
 # Reuse unshare's user namespace instead of creating another with pasta
+set	PASTA ./pasta --netns-only --ipv__FAMILY__-only --debug --interface dummy0 -t none -u none -T none -U none
+endef
+
 def	check_gateway
 set	LOG __STATEDIR__/ipv__FAMILY__-__CASE__.log
-set	LINK_SETUP ip link set lo up; ip link add dummy0 type dummy; ip link set dummy0 up
 set	ROUTE_SETUP ip -__FAMILY__ route add default __NEXTHOPS__
 set	ROUTE_SHOW ip -__FAMILY__ route show default
 set	NETWORK_SHOW ip -__FAMILY__ address show dev dummy0; ip -__FAMILY__ route show table all
-set	SETUP __LINK_SETUP__; __ADDRESS_SETUP__; __OTHER_INTERFACE_SETUP__; __NETWORK_SHOW__; __ROUTE_SETUP__
-set	PASTA ./pasta --netns-only --ipv__FAMILY__-only --debug --interface dummy0
-hout	STATUS unshare --map-root-user --net -- sh -ec '__SETUP__; __ROUTE_SHOW__; exec __PASTA__ -- true' >'__LOG__' 2>&1; echo \$?
+setup_network
+# Keep each invocation in its own user/network namespace
+hout	STATUS unshare --map-root-user --net -- sh -ec '__SETUP__; __NETWORK_SHOW__; __ROUTE_SHOW__; exec __PASTA__ -- true' >'__LOG__' 2>&1; echo \$?
 host	cat '__LOG__'
 check	[ '__STATUS__' = '0' ]
 hout	ACTUAL sed --quiet 's/.*router: *//p' '__LOG__'
 info	Gateway: expected __EXPECTED__, actual __ACTUAL__
 check	[ '__ACTUAL__' = '__EXPECTED__' ]
+endef
+
+# pasta answers ARP/NDP for gateways even without a covering connected route.
+# Linux needs onlink to accept those gateways when that route is absent.
+# noprefixroute prevents address configuration from automatically creating the
+# connected route.
+def	check_routes
+set	OUT __STATEDIR__/ipv__FAMILY__-route-__CASE__.json
+set	LOG __STATEDIR__/ipv__FAMILY__-route-__CASE__.log
+set	ADDRESS_SETUP __ADDRESS_SETUP__ noprefixroute
+set	ROUTE_SETUP ip -__FAMILY__ route add __NETWORK__ dev dummy0
+set	ROUTE_SETUP __ROUTE_SETUP__; ip -__FAMILY__ route add default metric 42 __NEXTHOPS__
+set	ROUTE_SETUP __ROUTE_SETUP__; ip -__FAMILY__ route add __DESTINATION__ metric 42 __NEXTHOPS__
+setup_network
+
+# pasta creates one TAP from the selected template (--interface dummy0).
+# It does not recreate other source interfaces, including decoy.
+# Its fresh namespace has only lo, so the TAP gets index 2.
+# Create an extra interface, decoy, first in the source namespace to occupy
+# index 2 and give dummy0 index 3. This mismatch makes the test catch copied
+# nexthops that retain the source interface index.
+set	SETUP ip link add decoy type dummy; __SETUP__
+set	PASTA __PASTA__ --config-net
+set	ROUTE_SHOW ip -j -__FAMILY__ route show table main
+hout	STATUS unshare --map-root-user --net -- sh -ec '__SETUP__; exec __PASTA__ -- __ROUTE_SHOW__' >'__OUT__' 2>'__LOG__'; echo \$?
+host	cat '__LOG__' '__OUT__'
+check	[ '__STATUS__' = '0' ]
+# Restrict these checks to the gateway and multipath routes under test
+set	ROUTES .[] | select(.gateway or .nexthops)
+set	PATHS .nexthops[]
+
+# Compare destinations, metrics and ordered nexthops for nexthops with gateways
+set	PATH_FIELDS {gateway, dev, weight: (.weight // 1)} + if .gateway then {flags} else {} end
+host	jq -S '[__ROUTES__ | {dst, metric, nexthops: [__PATHS__ | __PATH_FIELDS__]}] | sort_by(.dst)' '__OUT__'  >'__OUT__.actual'
+
+# Each case specifies gateway and weights. All paths must use dummy0,
+# and gateway paths must carry onlink. Both routes must retain metric 42.
+set	EXPECTED_PATHS __EXPECTED_PATHS__ | map(. + {dev: \"dummy0\"})
+set	EXPECTED_PATHS __EXPECTED_PATHS__ | map(if .gateway then . + {flags: [\"onlink\"]} else . end)
+host	jq -nS '[__EXPECTED_PATHS__ | {dst: (\"default\", \"__DESTINATION__\"), metric: 42, nexthops: .}] | sort_by(.dst)' >'__OUT__.expected'
+host	diff -u '__OUT__.expected' '__OUT__.actual'
 endef
 
 test	IPv4: first gateway wins an equal-weight tie
@@ -137,3 +186,17 @@ ipv6_other_interface
 set	NEXTHOPS nexthop via __OTHER_PREFIX__1 dev dummy1 weight 3 nexthop via __PREFIX__1 dev dummy0 weight 1
 set	EXPECTED __PREFIX__1
 check_gateway
+
+test	IPv4: copy routes with all nexthops on the selected interface
+set	CASE same-interface
+ipv4
+set	NEXTHOPS nexthop via __PREFIX__1 dev dummy0 weight 1 nexthop via __PREFIX__2 dev dummy0 weight 3
+set	EXPECTED_PATHS [{"gateway":"__PREFIX__1","weight":1},{"gateway":"__PREFIX__2","weight":3}]
+check_routes
+
+test	IPv6: copy routes with all nexthops on the selected interface
+set	CASE same-interface
+ipv6
+set	NEXTHOPS nexthop via __PREFIX__1 dev dummy0 weight 1 nexthop via __PREFIX__2 dev dummy0 weight 3
+set	EXPECTED_PATHS [{"gateway":"__PREFIX__1","weight":1},{"gateway":"__PREFIX__2","weight":3}]
+check_routes
