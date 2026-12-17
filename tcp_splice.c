@@ -128,7 +128,7 @@ static uint32_t tcp_splice_conn_epoll_events(uint16_t events, unsigned sidei)
 	if (events & OUT_WAIT(sidei))
 		e |= EPOLLOUT;
 	if (events & OUT_WAIT(!sidei))
-		e &= ~EPOLLIN;
+		e &= ~(EPOLLIN | EPOLLRDHUP);
 
 	return e;
 }
