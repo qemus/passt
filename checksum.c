@@ -287,7 +287,7 @@ void csum_icmp6(struct icmp6hdr *icmp6hr,
 	icmp6hr->icmp6_cksum = csum(payload, dlen, psum);
 }
 
-#if defined(__AVX2__)
+#if defined(__AVX2__) && defined(__x86_64__)
 #include <immintrin.h>
 
 /**
@@ -589,7 +589,7 @@ uint32_t csum_unfolded(const void *buf, size_t len, uint32_t init)
 {
 	return csum_vsx(buf, len, init);
 }
-#else /* !__AVX2__ && !__POWER9_VECTOR__ && !__POWER8_VECTOR__ */
+#else /* generic implementation */
 /**
  * csum_unfolded() - Calculate the unfolded checksum of a data buffer.
  *
@@ -605,7 +605,7 @@ uint32_t csum_unfolded(const void *buf, size_t len, uint32_t init)
 {
 	return sum_16b(buf, len) + init;
 }
-#endif /* !__AVX2__ && !__POWER9_VECTOR__ && !__POWER8_VECTOR__ */
+#endif /* checksum implementation */
 
 /**
  * csum_iov_tail() - Calculate unfolded checksum for the tail of an IO vector
