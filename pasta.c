@@ -57,6 +57,21 @@
 int pasta_child_pid;
 
 /**
+ * pasta_exit_child() - Exit with status matching a waited child
+ * @info:	siginfo_t filled by waitid(), si_pid must be non-zero
+ */
+static void pasta_exit_child(const siginfo_t *info)
+{
+	if (info->si_code == CLD_EXITED)
+		passt_exit(info->si_status);
+
+	/* If killed by a signal, si_status is the number.
+	 * Follow common shell convention of returning it + 128.
+	 */
+	passt_exit(info->si_status + 128);
+}
+
+/**
  * pasta_child_handler() - Exit once shell exits (if we started it), reap clones
  * @signal:	 Signal number; this handler deals with SIGCHLD only
  */
@@ -70,17 +85,8 @@ void pasta_child_handler(int signal)
 
 	if (pasta_child_pid &&
 	    !waitid(P_PID, pasta_child_pid, &infop, WEXITED | WNOHANG)) {
-		if (infop.si_pid == pasta_child_pid) {
-			if (infop.si_code == CLD_EXITED)
-				passt_exit(infop.si_status);
-
-			/* If killed by a signal, si_status is the number.
-			 * Follow common shell convention of returning it + 128.
-			 */
-			passt_exit(infop.si_status + 128);
-
-			/* Nothing to do, detached PID namespace going away */
-		}
+		if (infop.si_pid == pasta_child_pid)
+			pasta_exit_child(&infop);
 	}
 
 	waitid(P_ALL, 0, NULL, WEXITED | WNOHANG);
@@ -188,6 +194,7 @@ static int pasta_spawn_cmd(void *arg)
 	char hostname[HOST_NAME_MAX + 1] = HOSTNAME_PREFIX;
 	const struct pasta_spawn_cmd_arg *a;
 	size_t conf_hostname_len;
+	pid_t cmd_pid;
 	sigset_t set;
 
 	/* If the parent dies with an error, so should we */
@@ -222,15 +229,45 @@ static int pasta_spawn_cmd(void *arg)
 	sigaddset(&set, SIGUSR1);
 	sigwaitinfo(&set, NULL);
 
-	/* Once exec()ed this process is more valuable, and easier to see and
-	 * clean up.  Let us outlive our parent now.
+	if (a->c->no_pidns) {
+		/* Once exec()ed this process is more valuable, and easier to
+		 * see and clean up.  Let us outlive our parent now.
+		 */
+		if (prctl(PR_SET_PDEATHSIG, 0))
+			die_perror("Couldn't clear PR_SET_PDEATHSIG");
+
+		execvp(a->exe, a->argv);
+		die_perror("Failed to start command or shell");
+	}
+
+	/* Don't exec() the command directly: the kernel clears PR_SET_PDEATHSIG
+	 * on credential changes during exec(). Fork the command instead, and
+	 * remain as init of the PID namespace so that SIGKILL from
+	 * PR_SET_PDEATHSIG tears down the entire namespace.
 	 */
-	if (prctl(PR_SET_PDEATHSIG, 0))
-		die_perror("Couldn't clear PR_SET_PDEATHSIG");
 
-	execvp(a->exe, a->argv);
+	cmd_pid = fork();
+	if (cmd_pid < 0)
+		die_perror("Failed to fork command");
 
-	die_perror("Failed to start command or shell");
+	if (!cmd_pid) {
+		execvp(a->exe, a->argv);
+		die_perror("Failed to start command or shell");
+	}
+
+	/* Reap any child, not just cmd_pid */
+	for (;;) {
+		siginfo_t info;
+
+		if (waitid(P_ALL, 0, &info, WEXITED) < 0) {
+			if (errno == EINTR)
+				continue;
+			die_perror("waitid");
+		}
+
+		if (info.si_pid == cmd_pid)
+			pasta_exit_child(&info);
+	}
 }
 
 /**
